@@ -4,7 +4,7 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
-    _ = b.addModule("zig_ringbuf", .{
+    const module = b.addModule("ringbuf", .{
         .root_source_file = b.path("src/root.zig"),
     });
 
@@ -14,18 +14,17 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
     });
+    bench.root_module.addImport("root.zig", module);
     b.installArtifact(bench);
 
-    const run_bench = b.addRunArtifact(bench);
-    const bench_step = b.step("bench", "Run ring buffer and arena benchmarks");
-    bench_step.dependOn(&run_bench.step);
+    const bench_step = b.step("bench", "Run ring buffer and arena microbenchmarks");
+    bench_step.dependOn(&b.addRunArtifact(bench).step);
 
-    const unit_tests = b.addTest(.{
+    const tests = b.addTest(.{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
         .optimize = optimize,
     });
-    const run_unit_tests = b.addRunArtifact(unit_tests);
-    const test_step = b.step("test", "Run ring buffer and arena unit tests");
-    test_step.dependOn(&run_unit_tests.step);
+    const test_step = b.step("test", "Run unit tests");
+    test_step.dependOn(&b.addRunArtifact(tests).step);
 }
