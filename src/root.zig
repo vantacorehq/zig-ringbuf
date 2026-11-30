@@ -56,7 +56,7 @@ pub fn RingBuffer(comptime T: type, comptime capacity: usize) type {
         pub fn len(self: *const Self) usize {
             const head = self.head.load(.acquire);
             const tail = self.tail.load(.acquire);
-            return head -% tail;
+            return @min(head -% tail, capacity);
         }
 
         /// Advisory snapshot; not a synchronization primitive.
@@ -68,7 +68,9 @@ pub fn RingBuffer(comptime T: type, comptime capacity: usize) type {
 
 /// A caller-backed, single-threaded bump allocator.
 ///
-/// Allocations are never moved. Individual frees and resizes are unsupported;
+/// Keep the Arena at a stable address after calling allocator(); the returned
+/// Allocator stores a pointer to this Arena. Allocations are never moved.
+/// Individual frees and resizes are unsupported;
 /// use reset() to invalidate all allocations or deinit() to release storage.
 /// The backing allocator is used exactly once by init() and once by deinit().
 pub const Arena = struct {
