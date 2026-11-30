@@ -24,4 +24,4 @@ jobs:
       - name: ReleaseFast benchmark
         run: zig build bench -Doptimize=fast --summary all
       - name: Build
-        run: zig build -Doptimize=ReleaseSafe --summary all
+        run: zig build -Doptimize=safe --summary all
