@@ -12,6 +12,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Install Zig 0.17.1
@@ -26,9 +27,9 @@ jobs:
         run: zig fmt --check build.zig src/root.zig src/main.zig
       - name: Unit tests
         run: zig build test --summary all
-      - name: ReleaseFast benchmark
+      - name: Optimized concurrent benchmark
         run: zig build bench -Doptimize=fast --summary all
-      - name: ReleaseSafe build
+      - name: Safety-enabled optimized build
         run: zig build -Doptimize=safe --summary all
       - name: AArch64 cross-compile
         run: zig build -Dtarget=aarch64-linux -Doptimize=safe --summary all
