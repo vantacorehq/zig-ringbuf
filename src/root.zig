@@ -20,8 +20,8 @@ pub fn RingBuffer(comptime T: type, comptime capacity: usize) type {
         buffer: [capacity]T = undefined,
 
         // Separate cache lines prevent producer/consumer cursor ping-pong.
-        head: align(std.atomic.cache_line) Atomic(usize) = Atomic(usize).init(0),
-        tail: align(std.atomic.cache_line) Atomic(usize) = Atomic(usize).init(0),
+        head: Atomic(usize) align(std.atomic.cache_line) = Atomic(usize).init(0),
+        tail: Atomic(usize) align(std.atomic.cache_line) = Atomic(usize).init(0),
 
         pub fn init() Self {
             return .{};
