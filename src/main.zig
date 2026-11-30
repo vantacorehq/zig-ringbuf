@@ -22,7 +22,7 @@ fn concurrentProducer(ctx: *ConcurrentBench) void {
 
 pub fn main() !void {
     var rb = ringbuf.RingBuffer(u64, 1024).init();
-    const ring_timer = try std.time.Timer.start();
+    var ring_timer = try std.time.Timer.start();
 
     for (0..iterations) |i| {
         if (!rb.push(i)) return error.RingBufferUnexpectedlyFull;
@@ -74,7 +74,7 @@ pub fn main() !void {
     defer arena.deinit();
 
     const allocator = arena.allocator();
-    const arena_timer = try std.time.Timer.start();
+    var arena_timer = try std.time.Timer.start();
 
     for (0..iterations) |i| {
         const bytes = try allocator.alloc(u8, 64);
