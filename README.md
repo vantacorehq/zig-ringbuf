@@ -32,7 +32,7 @@ arbitrary legacy pin.
 Fetch the package and let Zig calculate its content hash:
 
 ```sh
-zig fetch --save https://github.com/vantacorehq/zig-ringbuf/archive/refs/tags/v0.2.0.tar.gz
+zig fetch --save https://github.com/vantacorehq/zig-ringbuf/archive/refs/heads/main.tar.gz
 ```
 
 Then import the module in your consumer's build script:
