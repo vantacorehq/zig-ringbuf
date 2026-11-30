@@ -20,16 +20,17 @@ fn concurrentProducer(ctx: *ConcurrentBench) void {
     }
 }
 
-pub fn main() !void {
+pub fn main(init: std.process.Init) !void {
+    const io = init.io;
     var rb = ringbuf.RingBuffer(u64, 1024).init();
-    var ring_timer = try std.time.Timer.start();
+    const ring_started = std.Io.Clock.awake.now(io);
 
     for (0..iterations) |i| {
         if (!rb.push(i)) return error.RingBufferUnexpectedlyFull;
         _ = rb.pop() orelse return error.RingBufferUnexpectedlyEmpty;
     }
 
-    const ring_elapsed = ring_timer.read();
+    const ring_elapsed: u64 = @intCast(ring_started.untilNow(io, .awake).toNanoseconds());
     std.debug.print(
         "Single-thread queue: {d} push/pop pairs in {d} ns ({d:.2} ns/pair)\n",
         .{ iterations, ring_elapsed, @as(f64, @floatFromInt(ring_elapsed)) / @as(f64, @floatFromInt(iterations)) },
@@ -42,12 +43,12 @@ pub fn main() !void {
         .stop = std.atomic.Value(bool).init(false),
     };
     const producer = try std.Thread.spawn(.{}, concurrentProducer, .{&ctx});
-    var concurrent_timer = try std.time.Timer.start();
+    const concurrent_started = std.Io.Clock.awake.now(io);
 
     var expected: u64 = 0;
     var ordered = true;
     while (expected < ctx.count) {
-        if (concurrent_timer.read() > 60_000_000_000) {
+        if (concurrent_started.untilNow(io, .awake).toNanoseconds() > 60_000_000_000) {
             ctx.stop.store(true, .release);
             producer.join();
             return error.ConcurrentBenchmarkTimedOut;
@@ -62,7 +63,7 @@ pub fn main() !void {
     producer.join();
     if (!ordered) return error.ConcurrentQueueDataMismatch;
 
-    const concurrent_elapsed = concurrent_timer.read();
+    const concurrent_elapsed: u64 = @intCast(concurrent_started.untilNow(io, .awake).toNanoseconds());
     const throughput = @as(f64, @floatFromInt(iterations)) * 1_000_000_000.0 /
         @as(f64, @floatFromInt(concurrent_elapsed));
     std.debug.print(
@@ -74,7 +75,7 @@ pub fn main() !void {
     defer arena.deinit();
 
     const allocator = arena.allocator();
-    var arena_timer = try std.time.Timer.start();
+    const arena_started = std.Io.Clock.awake.now(io);
 
     for (0..iterations) |i| {
         const bytes = try allocator.alloc(u8, 64);
@@ -82,7 +83,7 @@ pub fn main() !void {
         arena.reset();
     }
 
-    const arena_elapsed = arena_timer.read();
+    const arena_elapsed: u64 = @intCast(arena_started.untilNow(io, .awake).toNanoseconds());
     std.debug.print(
         "Arena: {d} allocations of 64 bytes in {d} ns ({d:.2} ns/allocation)\n",
         .{ iterations, arena_elapsed, @as(f64, @floatFromInt(arena_elapsed)) / @as(f64, @floatFromInt(iterations)) },
