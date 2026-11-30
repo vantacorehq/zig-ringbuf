@@ -1,5 +1,5 @@
 .{
-    .fingerprint = 0x87c956b086397471,
+    .fingerprint = 0x87c956b0b7a9c7fb,
     .name = .zig_ringbuf,
     .version = "0.2.0",
     .minimum_zig_version = "0.17.1",
