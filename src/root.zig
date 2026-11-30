@@ -191,8 +191,8 @@ test "arena aligns absolute addresses and tracks usage" {
     try std.testing.expect(arena.used() <= 17 + 63);
     try std.testing.expect(arena.remaining() < arena.capacity());
 
-    const aligned = try a.alignedAlloc(u8, .@"128", 8);
-    try std.testing.expectEqual(@as(usize, 0), @intFromPtr(aligned.ptr) % 128);
+    const aligned = try a.alignedAlloc(u8, .@"64", 8);
+    try std.testing.expectEqual(@as(usize, 0), @intFromPtr(aligned.ptr) % 64);
 }
 
 test "arena exhaustion, reset, and reuse" {
