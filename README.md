@@ -8,9 +8,8 @@ primitives:
 - a caller-backed **bump arena allocator** with absolute-address alignment.
 
 This is not an MPSC/MPMC queue, a general-purpose allocator, or a claim of
-universal lock-free progress. The queue is wait-free at the algorithmic level
-for its designated producer and consumer operations; callers may still be
-descheduled by the operating system.
+universal lock-free progress. The queue operations have bounded algorithmic work and contain no retry loops.
+This does not guarantee that the platform's atomic instructions are lock-free.
 
 ## Requirements
 
@@ -129,8 +128,10 @@ zig build -Doptimize=ReleaseSafe
 CI runs formatting, unit tests, an optimized benchmark, and a ReleaseSafe build
 with Zig 0.17.1.
 
-The benchmark is a local microbenchmark, not a cross-machine performance
-claim. For meaningful comparisons, pin the compiler, optimization mode,
+The benchmark reports a single-thread queue roundtrip, a real two-thread SPSC
+transfer, and arena allocation/reset cost. It is a local microbenchmark, not a
+cross-machine performance claim. It does not compare against another queue or
+allocator, so its output is not evidence of superiority over alternatives. For meaningful comparisons, pin the compiler, optimization mode,
 machine, CPU governor, and workload; run multiple samples and compare against
 a baseline implementation.
 
