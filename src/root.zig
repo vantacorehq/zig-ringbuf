@@ -84,9 +84,10 @@ pub const Arena = struct {
         };
     }
 
-    fn alloc(ctx: *anyopaque, len: usize, alignment: std.mem.Alignment, _: usize) ?[*]u8 {
+    fn alloc(ctx: *anyopaque, len: usize, ptr_align: u8, _: usize) ?[*]u8 {
         const self: *Arena = @ptrCast(@alignCast(ctx));
-        const aligned = std.mem.alignForward(usize, self.offset, alignment.toByteUnits());
+        const alignment = @as(usize, 1) << @intCast(ptr_align);
+        const aligned = std.mem.alignForward(usize, self.offset, alignment);
         const end = std.math.add(usize, aligned, len) catch return null;
         if (end > self.buffer.len) return null;
         const ptr = self.buffer.ptr + aligned;
@@ -94,15 +95,12 @@ pub const Arena = struct {
         return ptr;
     }
 
-    fn resize(_: *anyopaque, _: []u8, _: std.mem.Alignment, _: usize, _: usize) bool {
+    fn resize(_: *anyopaque, _: []u8, _: u8, _: usize, _: usize) bool {
         return false;
     }
 
-    fn free(_: *anyopaque, _: []u8, _: std.mem.Alignment, _: usize) void {}
+    fn free(_: *anyopaque, _: []u8, _: u8, _: usize) void {}
 
-    fn remap(_: *anyopaque, _: []u8, _: std.mem.Alignment, _: usize, _: usize) ?[*]u8 {
-        return null;
-    }
 };
 
 test "ring buffer push and pop" {
