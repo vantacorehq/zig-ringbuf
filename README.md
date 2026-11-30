@@ -60,8 +60,9 @@ const value = queue.pop(); // ?u64
 `RingBuffer(T, capacity)` is a bounded single-producer/single-consumer FIFO.
 
 - `capacity` must be a power of two and at least 2.
-- **All slots are usable.** Full is detected from the distance between
-  monotonically increasing cursors; slot selection uses a power-of-two mask.
+- **All slots are usable.** Full is detected when the wrapping distance between monotonically increasing
+  cursors is at least the capacity (including stale cursor observations); slot
+  selection uses a power-of-two mask.
 - Exactly one producer may call `push`, and exactly one consumer may call
   `pop`. Multiple producers or consumers are unsupported.
 - The producer publishes a written slot with a release store to `head`; the
