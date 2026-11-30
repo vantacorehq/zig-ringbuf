@@ -122,7 +122,7 @@ arena.reset();
 zig fmt --check build.zig src/root.zig src/main.zig
 zig build test
 zig build bench -Doptimize=fast
-zig build -Doptimize=ReleaseSafe
+zig build -Doptimize=safe
 ```
 
 CI runs formatting, unit tests, an optimized benchmark, and a ReleaseSafe build
