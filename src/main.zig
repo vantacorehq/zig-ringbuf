@@ -6,11 +6,12 @@ const iterations: usize = 5_000_000;
 const ConcurrentBench = struct {
     queue: *ringbuf.RingBuffer(u64, 1024),
     count: u64,
+    stop: std.atomic.Value(bool),
 };
 
 fn concurrentProducer(ctx: *ConcurrentBench) void {
     var value: u64 = 0;
-    while (value < ctx.count) {
+    while (value < ctx.count and !ctx.stop.load(.acquire)) {
         if (ctx.queue.push(value)) {
             value += 1;
         } else {
@@ -35,13 +36,22 @@ pub fn main() !void {
     );
 
     var concurrent_queue = ringbuf.RingBuffer(u64, 1024).init();
-    var ctx = ConcurrentBench{ .queue = &concurrent_queue, .count = iterations };
+    var ctx = ConcurrentBench{
+        .queue = &concurrent_queue,
+        .count = iterations,
+        .stop = std.atomic.Value(bool).init(false),
+    };
     const producer = try std.Thread.spawn(.{}, concurrentProducer, .{&ctx});
     var concurrent_timer = try std.time.Timer.start();
 
     var expected: u64 = 0;
     var ordered = true;
     while (expected < ctx.count) {
+        if (concurrent_timer.read() > 60_000_000_000) {
+            ctx.stop.store(true, .release);
+            producer.join();
+            return error.ConcurrentBenchmarkTimedOut;
+        }
         if (concurrent_queue.pop()) |value| {
             if (value != expected) ordered = false;
             expected += 1;
