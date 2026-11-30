@@ -32,7 +32,8 @@ unordered operations would remove the cross-thread publication guarantees.
 
 Cursors are monotonically advancing unsigned integers with wrapping arithmetic.
 The physical index is `cursor & (capacity - 1)`. The queue is full when the
-wrapping distance `head - tail` equals `capacity`, and empty when the cursors
+wrapping distance `head - tail` is at least `capacity` (a stale producer-side
+observation of `tail` must conservatively report full), and empty when the cursors
 are equal. The invariant that the producer never gets more than `capacity`
 ahead of the consumer makes the wrapping distance unambiguous.
 
