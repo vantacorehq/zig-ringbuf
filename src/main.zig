@@ -40,15 +40,17 @@ pub fn main() !void {
     var concurrent_timer = try std.time.Timer.start();
 
     var expected: u64 = 0;
+    var ordered = true;
     while (expected < ctx.count) {
         if (concurrent_queue.pop()) |value| {
-            if (value != expected) return error.ConcurrentQueueDataMismatch;
+            if (value != expected) ordered = false;
             expected += 1;
         } else {
             std.atomic.spinLoopHint();
         }
     }
     producer.join();
+    if (!ordered) return error.ConcurrentQueueDataMismatch;
 
     const concurrent_elapsed = concurrent_timer.read();
     const throughput = @as(f64, @floatFromInt(iterations)) * 1_000_000_000.0 /
