@@ -211,3 +211,37 @@ test "arena exhaustion, reset, and reuse" {
 test "arena rejects zero capacity" {
     try std.testing.expectError(error.InvalidSize, Arena.init(std.testing.allocator, 0));
 }
+
+const SpscStress = struct {
+    queue: *RingBuffer(u64, 256),
+    count: u64,
+};
+
+fn spscProducer(ctx: *SpscStress) void {
+    var value: u64 = 0;
+    while (value < ctx.count) {
+        if (ctx.queue.push(value)) {
+            value += 1;
+        } else {
+            std.atomic.spinLoopHint();
+        }
+    }
+}
+
+test "SPSC producer consumer stress preserves every value" {
+    const count: u64 = 1_000_000;
+    var queue = RingBuffer(u64, 256).init();
+    var ctx = SpscStress{ .queue = &queue, .count = count };
+    const producer = try std.Thread.spawn(.{}, spscProducer, .{&ctx});
+    defer producer.join();
+
+    var expected: u64 = 0;
+    while (expected < count) {
+        if (queue.pop()) |value| {
+            try std.testing.expectEqual(expected, value);
+            expected += 1;
+        } else {
+            std.atomic.spinLoopHint();
+        }
+    }
+}
