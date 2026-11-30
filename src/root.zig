@@ -235,8 +235,6 @@ test "SPSC producer consumer stress preserves every value" {
     var queue = RingBuffer(u64, 256).init();
     var ctx = SpscStress{ .queue = &queue, .count = count };
     const producer = try std.Thread.spawn(.{}, spscProducer, .{&ctx});
-    defer producer.join();
-
     var expected: u64 = 0;
     var ordered = true;
     while (expected < count) {
