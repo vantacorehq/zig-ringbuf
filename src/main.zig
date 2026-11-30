@@ -1,11 +1,27 @@
 const std = @import("std");
-const ringbuf = @import("root.zig");
+const ringbuf = @import("ringbuf");
 
 const iterations: usize = 5_000_000;
 
+const ConcurrentBench = struct {
+    queue: *ringbuf.RingBuffer(u64, 1024),
+    count: u64,
+};
+
+fn concurrentProducer(ctx: *ConcurrentBench) void {
+    var value: u64 = 0;
+    while (value < ctx.count) {
+        if (ctx.queue.push(value)) {
+            value += 1;
+        } else {
+            std.atomic.spinLoopHint();
+        }
+    }
+}
+
 pub fn main() !void {
     var rb = ringbuf.RingBuffer(u64, 1024).init();
-    var ring_timer = try std.time.Timer.start();
+    const ring_timer = try std.time.Timer.start();
 
     for (0..iterations) |i| {
         if (!rb.push(i)) return error.RingBufferUnexpectedlyFull;
@@ -14,15 +30,39 @@ pub fn main() !void {
 
     const ring_elapsed = ring_timer.read();
     std.debug.print(
-        "RingBuffer: {d} push/pop pairs in {d} ns ({d:.2} ns/pair)\n",
+        "Single-thread queue: {d} push/pop pairs in {d} ns ({d:.2} ns/pair)\n",
         .{ iterations, ring_elapsed, @as(f64, @floatFromInt(ring_elapsed)) / @as(f64, @floatFromInt(iterations)) },
+    );
+
+    var concurrent_queue = ringbuf.RingBuffer(u64, 1024).init();
+    var ctx = ConcurrentBench{ .queue = &concurrent_queue, .count = iterations };
+    const producer = try std.Thread.spawn(.{}, concurrentProducer, .{&ctx});
+    var concurrent_timer = try std.time.Timer.start();
+
+    var expected: u64 = 0;
+    while (expected < ctx.count) {
+        if (concurrent_queue.pop()) |value| {
+            if (value != expected) return error.ConcurrentQueueDataMismatch;
+            expected += 1;
+        } else {
+            std.atomic.spinLoopHint();
+        }
+    }
+    producer.join();
+
+    const concurrent_elapsed = concurrent_timer.read();
+    const throughput = @as(f64, @floatFromInt(iterations)) * 1_000_000_000.0 /
+        @as(f64, @floatFromInt(concurrent_elapsed));
+    std.debug.print(
+        "SPSC concurrent: {d} items in {d} ns ({d:.0} items/s)\n",
+        .{ iterations, concurrent_elapsed, throughput },
     );
 
     var arena = try ringbuf.Arena.init(std.heap.page_allocator, 4096);
     defer arena.deinit();
 
     const allocator = arena.allocator();
-    var arena_timer = try std.time.Timer.start();
+    const arena_timer = try std.time.Timer.start();
 
     for (0..iterations) |i| {
         const bytes = try allocator.alloc(u8, 64);
