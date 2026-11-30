@@ -1,9 +1,13 @@
 const std = @import("std");
+
 const Atomic = std.atomic.Value;
 const Allocator = std.mem.Allocator;
 
-/// Single-producer, single-consumer ring buffer.
-/// Capacity must be a power of two; one slot is reserved to distinguish full from empty.
+/// A bounded single-producer/single-consumer queue.
+///
+/// All `capacity` slots are usable. Capacity must be a power of two and at
+/// least 2. Exactly one thread may call push; exactly one other thread may
+/// call pop. The queue is not MPSC/MPMC and does not support concurrent reset.
 pub fn RingBuffer(comptime T: type, comptime capacity: usize) type {
     if (comptime capacity < 2 or !std.math.isPowerOfTwo(capacity)) {
         @compileError("capacity must be a power of two and at least 2");
@@ -14,49 +18,66 @@ pub fn RingBuffer(comptime T: type, comptime capacity: usize) type {
         const mask: usize = capacity - 1;
 
         buffer: [capacity]T = undefined,
-        head: Atomic(usize) = Atomic(usize).init(0),
-        tail: Atomic(usize) = Atomic(usize).init(0),
+
+        // Separate cache lines prevent producer/consumer cursor ping-pong.
+        head: align(std.atomic.cache_line) Atomic(usize) = Atomic(usize).init(0),
+        tail: align(std.atomic.cache_line) Atomic(usize) = Atomic(usize).init(0),
 
         pub fn init() Self {
             return .{};
         }
 
+        /// Enqueue one value. Returns false when the queue is full.
+        /// Called only by the producer thread.
         pub fn push(self: *Self, value: T) bool {
-            const head = self.head.load(.unordered);
-            const next = (head + 1) & mask;
-            if (next == self.tail.load(.acquire)) return false;
-            self.buffer[head] = value;
-            self.head.store(next, .release);
+            const head = self.head.load(.monotonic);
+            const tail = self.tail.load(.acquire);
+            if (head -% tail == capacity) return false;
+
+            self.buffer[head & mask] = value;
+            self.head.store(head +% 1, .release);
             return true;
         }
 
+        /// Dequeue one value, or return null when the queue is empty.
+        /// Called only by the consumer thread.
         pub fn pop(self: *Self) ?T {
-            const tail = self.tail.load(.unordered);
-            if (tail == self.head.load(.acquire)) return null;
-            const value = self.buffer[tail];
-            self.tail.store((tail + 1) & mask, .release);
+            const tail = self.tail.load(.monotonic);
+            const head = self.head.load(.acquire);
+            if (tail == head) return null;
+
+            const value = self.buffer[tail & mask];
+            self.tail.store(tail +% 1, .release);
             return value;
         }
 
+        /// Best-effort occupancy snapshot. Under concurrent use, the result
+        /// may already be stale by the time it is returned.
         pub fn len(self: *const Self) usize {
-            const head = self.head.load(.unordered);
-            const tail = self.tail.load(.unordered);
-            return (head -% tail) & mask;
+            const head = self.head.load(.acquire);
+            const tail = self.tail.load(.acquire);
+            return head -% tail;
         }
 
+        /// Advisory snapshot; not a synchronization primitive.
         pub fn isEmpty(self: *const Self) bool {
             return self.head.load(.acquire) == self.tail.load(.acquire);
         }
     };
 }
 
-/// Bump arena backed by a caller-selected allocator.
+/// A caller-backed, single-threaded bump allocator.
+///
+/// Allocations are never moved. Individual frees and resizes are unsupported;
+/// use reset() to invalidate all allocations or deinit() to release storage.
+/// The backing allocator is used exactly once by init() and once by deinit().
 pub const Arena = struct {
     underlying: Allocator,
     buffer: []u8,
     offset: usize = 0,
 
     pub fn init(underlying: Allocator, size: usize) !Arena {
+        if (size == 0) return error.InvalidSize;
         return .{
             .underlying = underlying,
             .buffer = try underlying.alloc(u8, size),
@@ -68,8 +89,21 @@ pub const Arena = struct {
         self.* = undefined;
     }
 
+    /// Invalidates every outstanding allocation. Does not clear memory.
     pub fn reset(self: *Arena) void {
         self.offset = 0;
+    }
+
+    pub fn used(self: *const Arena) usize {
+        return self.offset;
+    }
+
+    pub fn capacity(self: *const Arena) usize {
+        return self.buffer.len;
+    }
+
+    pub fn remaining(self: *const Arena) usize {
+        return self.buffer.len - self.offset;
     }
 
     pub fn allocator(self: *Arena) Allocator {
@@ -78,64 +112,101 @@ pub const Arena = struct {
             .vtable = &.{
                 .alloc = alloc,
                 .resize = resize,
+                .remap = remap,
                 .free = free,
             },
         };
     }
 
-    fn alloc(ctx: *anyopaque, len: usize, ptr_align: u8, _: usize) ?[*]u8 {
+    fn alloc(ctx: *anyopaque, len: usize, alignment: std.mem.Alignment, _: usize) ?[*]u8 {
         const self: *Arena = @ptrCast(@alignCast(ctx));
-        const alignment = @as(usize, 1) << @intCast(ptr_align);
-        const aligned = std.mem.alignForward(usize, self.offset, alignment);
-        const end = std.math.add(usize, aligned, len) catch return null;
+        const alignment_bytes = alignment.toByteUnits();
+
+        // Align the absolute address, not just the offset: the backing
+        // allocator is only required to provide byte alignment for []u8.
+        const base = @intFromPtr(self.buffer.ptr);
+        const current = std.math.add(usize, base, self.offset) catch return null;
+        const aligned_address = std.mem.alignForward(usize, current, alignment_bytes);
+        const aligned_offset = aligned_address - base;
+        const end = std.math.add(usize, aligned_offset, len) catch return null;
         if (end > self.buffer.len) return null;
-        const ptr = self.buffer.ptr + aligned;
+
         self.offset = end;
-        return ptr;
+        return @ptrFromInt(aligned_address);
     }
 
-    fn resize(_: *anyopaque, _: []u8, _: u8, _: usize, _: usize) bool {
+    fn resize(_: *anyopaque, _: []u8, _: std.mem.Alignment, _: usize, _: usize) bool {
         return false;
     }
 
-    fn free(_: *anyopaque, _: []u8, _: u8, _: usize) void {}
+    fn remap(_: *anyopaque, _: []u8, _: std.mem.Alignment, _: usize, _: usize) ?[*]u8 {
+        return null;
+    }
 
+    fn free(_: *anyopaque, _: []u8, _: std.mem.Alignment, _: usize) void {}
 };
 
-test "ring buffer push and pop" {
-    var rb = RingBuffer(u32, 8).init();
+test "ring buffer uses every slot and preserves FIFO order" {
+    var rb = RingBuffer(u32, 4).init();
     try std.testing.expect(rb.push(10));
     try std.testing.expect(rb.push(20));
-    try std.testing.expectEqual(@as(usize, 2), rb.len());
+    try std.testing.expect(rb.push(30));
+    try std.testing.expect(rb.push(40));
+    try std.testing.expect(!rb.push(50));
+    try std.testing.expectEqual(@as(usize, 4), rb.len());
     try std.testing.expectEqual(@as(?u32, 10), rb.pop());
     try std.testing.expectEqual(@as(?u32, 20), rb.pop());
-    try std.testing.expect(rb.pop() == null);
-    try std.testing.expect(rb.isEmpty());
+    try std.testing.expectEqual(@as(?u32, 30), rb.pop());
+    try std.testing.expectEqual(@as(?u32, 40), rb.pop());
+    try std.testing.expectEqual(@as(?u32, null), rb.pop());
 }
 
-test "ring buffer full and wraparound" {
-    var rb = RingBuffer(u8, 4).init();
-    try std.testing.expect(rb.push(1));
-    try std.testing.expect(rb.push(2));
-    try std.testing.expect(rb.push(3));
-    try std.testing.expect(!rb.push(4));
-    try std.testing.expectEqual(@as(?u8, 1), rb.pop());
-    try std.testing.expect(rb.push(4));
-    try std.testing.expectEqual(@as(?u8, 2), rb.pop());
-    try std.testing.expectEqual(@as(?u8, 3), rb.pop());
-    try std.testing.expectEqual(@as(?u8, 4), rb.pop());
+test "ring buffer wraps monotonic cursors" {
+    var rb = RingBuffer(u8, 2).init();
+    for (0..1000) |i| {
+        try std.testing.expect(rb.push(@truncate(i)));
+        try std.testing.expectEqual(@as(?u8, @truncate(i)), rb.pop());
+    }
 }
 
-test "arena allocator" {
-    var arena = try Arena.init(std.testing.allocator, 128);
+test "ring buffer cursors occupy separate cache lines" {
+    const Rb = RingBuffer(u8, 8);
+    try std.testing.expectEqual(@as(usize, 0), @intFromPtr(&@as(Rb, .{}).head) % std.atomic.cache_line);
+    var rb = Rb.init();
+    const head_addr = @intFromPtr(&rb.head);
+    const tail_addr = @intFromPtr(&rb.tail);
+    try std.testing.expect(tail_addr - head_addr >= std.atomic.cache_line);
+}
+
+test "arena aligns absolute addresses and tracks usage" {
+    var arena = try Arena.init(std.testing.allocator, 512);
     defer arena.deinit();
 
     const a = arena.allocator();
-    const bytes = try a.alloc(u8, 64);
-    @memset(bytes, 0xAA);
-    try std.testing.expectEqual(@as(u8, 0xAA), bytes[0]);
+    const bytes = try a.alignedAlloc(u8, .@"64", 17);
+    try std.testing.expectEqual(@as(usize, 0), @intFromPtr(bytes.ptr) % 64);
+    try std.testing.expectEqual(@as(usize, 17), arena.used());
+    try std.testing.expect(arena.remaining() < arena.capacity());
+
+    const aligned = try a.alignedAlloc(u8, .@"128", 8);
+    try std.testing.expectEqual(@as(usize, 0), @intFromPtr(aligned.ptr) % 128);
+}
+
+test "arena exhaustion, reset, and reuse" {
+    var arena = try Arena.init(std.testing.allocator, 64);
+    defer arena.deinit();
+
+    const a = arena.allocator();
+    const first = try a.alloc(u8, 64);
+    first[0] = 0xA5;
+    try std.testing.expectError(error.OutOfMemory, a.alloc(u8, 1));
 
     arena.reset();
     const reused = try a.alloc(u8, 64);
-    try std.testing.expectEqual(bytes.ptr, reused.ptr);
+    try std.testing.expectEqual(first.ptr, reused.ptr);
+    try std.testing.expectEqual(@as(usize, 64), arena.used());
+}
+
+test "arena rejects zero capacity" {
+    try std.testing.expectError(error.InvalidSize, Arena.init(std.testing.allocator, 0));
 }
