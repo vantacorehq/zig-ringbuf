@@ -79,7 +79,6 @@ pub const Arena = struct {
                 .alloc = alloc,
                 .resize = resize,
                 .free = free,
-                .remap = remap,
             },
         };
     }
