@@ -217,11 +217,12 @@ test "arena rejects zero capacity" {
 const SpscStress = struct {
     queue: *RingBuffer(u64, 256),
     count: u64,
+    stop: Atomic(bool),
 };
 
 fn spscProducer(ctx: *SpscStress) void {
     var value: u64 = 0;
-    while (value < ctx.count) {
+    while (value < ctx.count and !ctx.stop.load(.acquire)) {
         if (ctx.queue.push(value)) {
             value += 1;
         } else {
@@ -233,11 +234,21 @@ fn spscProducer(ctx: *SpscStress) void {
 test "SPSC producer consumer stress preserves every value" {
     const count: u64 = 1_000_000;
     var queue = RingBuffer(u64, 256).init();
-    var ctx = SpscStress{ .queue = &queue, .count = count };
+    var ctx = SpscStress{
+        .queue = &queue,
+        .count = count,
+        .stop = Atomic(bool).init(false),
+    };
     const producer = try std.Thread.spawn(.{}, spscProducer, .{&ctx});
+    var timer = try std.time.Timer.start();
     var expected: u64 = 0;
     var ordered = true;
     while (expected < count) {
+        if (timer.read() > 30_000_000_000) {
+            ctx.stop.store(true, .release);
+            producer.join();
+            return error.SpscStressTimedOut;
+        }
         if (queue.pop()) |value| {
             if (value != expected) ordered = false;
             expected += 1;
