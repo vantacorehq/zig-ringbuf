@@ -240,11 +240,11 @@ test "SPSC producer consumer stress preserves every value" {
         .stop = Atomic(bool).init(false),
     };
     const producer = try std.Thread.spawn(.{}, spscProducer, .{&ctx});
-    var timer = try std.time.Timer.start();
+    const started = std.Io.Clock.awake.now(std.testing.io);
     var expected: u64 = 0;
     var ordered = true;
     while (expected < count) {
-        if (timer.read() > 30_000_000_000) {
+        if (started.untilNow(std.testing.io, .awake).toNanoseconds() > 30_000_000_000) {
             ctx.stop.store(true, .release);
             producer.join();
             return error.SpscStressTimedOut;
