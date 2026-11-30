@@ -95,6 +95,8 @@ Subsequent allocations are served from that slice.
   the backing allocation.
 - `reset` does not clear memory. All pointers/slices returned before reset
   become invalid for the caller's logical lifetime.
+- Keep the `Arena` at a stable address after calling `allocator()`: the
+  returned allocator stores a pointer to the arena object.
 - The caller must not use the arena allocator or its allocations after
   `deinit`.
 
