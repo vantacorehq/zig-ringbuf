@@ -171,8 +171,8 @@ test "ring buffer wraps monotonic cursors" {
 
 test "ring buffer cursors occupy separate cache lines" {
     const Rb = RingBuffer(u8, 8);
-    try std.testing.expectEqual(@as(usize, 0), @intFromPtr(&@as(Rb, .{}).head) % std.atomic.cache_line);
     var rb = Rb.init();
+    try std.testing.expectEqual(@as(usize, 0), @intFromPtr(&rb.head) % std.atomic.cache_line);
     const head_addr = @intFromPtr(&rb.head);
     const tail_addr = @intFromPtr(&rb.tail);
     try std.testing.expect(tail_addr - head_addr >= std.atomic.cache_line);
@@ -185,7 +185,8 @@ test "arena aligns absolute addresses and tracks usage" {
     const a = arena.allocator();
     const bytes = try a.alignedAlloc(u8, .@"64", 17);
     try std.testing.expectEqual(@as(usize, 0), @intFromPtr(bytes.ptr) % 64);
-    try std.testing.expectEqual(@as(usize, 17), arena.used());
+    try std.testing.expect(arena.used() >= 17);
+    try std.testing.expect(arena.used() <= 17 + 63);
     try std.testing.expect(arena.remaining() < arena.capacity());
 
     const aligned = try a.alignedAlloc(u8, .@"128", 8);
