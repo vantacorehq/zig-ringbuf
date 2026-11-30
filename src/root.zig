@@ -32,7 +32,7 @@ pub fn RingBuffer(comptime T: type, comptime capacity: usize) type {
         pub fn push(self: *Self, value: T) bool {
             const head = self.head.load(.monotonic);
             const tail = self.tail.load(.acquire);
-            if (head -% tail == capacity) return false;
+            if (head -% tail >= capacity) return false;
 
             self.buffer[head & mask] = value;
             self.head.store(head +% 1, .release);
@@ -238,12 +238,15 @@ test "SPSC producer consumer stress preserves every value" {
     defer producer.join();
 
     var expected: u64 = 0;
+    var ordered = true;
     while (expected < count) {
         if (queue.pop()) |value| {
-            try std.testing.expectEqual(expected, value);
+            if (value != expected) ordered = false;
             expected += 1;
         } else {
             std.atomic.spinLoopHint();
         }
     }
+    producer.join();
+    try std.testing.expect(ordered);
 }
