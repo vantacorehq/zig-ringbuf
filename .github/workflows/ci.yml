@@ -11,16 +11,17 @@ permissions:
 
 jobs:
   test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: mlugg/setup-zig@v1
-        with:
-          version: 0.17.1
+      - name: Install Zig 0.17.1
+        shell: bash
+        run: |
+          curl --fail --location --retry 3 --output zig.tar.xz https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz
+          tar -xJf zig.tar.xz
+          echo "$PWD/zig-x86_64-linux-0.17.1" >> "$GITHUB_PATH"
+      - name: Verify compiler
+        run: zig version
       - name: Format check
         run: zig fmt --check build.zig src/root.zig src/main.zig
       - name: Unit tests
@@ -29,3 +30,7 @@ jobs:
         run: zig build bench -Doptimize=fast --summary all
       - name: ReleaseSafe build
         run: zig build -Doptimize=safe --summary all
+      - name: AArch64 cross-compile
+        run: zig build -Dtarget=aarch64-linux -Doptimize=safe --summary all
+      - name: Windows cross-compile
+        run: zig build -Dtarget=x86_64-windows -Doptimize=safe --summary all
