@@ -163,12 +163,27 @@ test "ring buffer uses every slot and preserves FIFO order" {
     try std.testing.expectEqual(@as(?u32, null), rb.pop());
 }
 
-test "ring buffer wraps monotonic cursors" {
+test "ring buffer wraps slot indices while cursors keep increasing" {
     var rb = RingBuffer(u8, 2).init();
     for (0..1000) |i| {
         try std.testing.expect(rb.push(@truncate(i)));
         try std.testing.expectEqual(@as(?u8, @truncate(i)), rb.pop());
     }
+}
+
+test "ring buffer remains correct across usize cursor wrap" {
+    var rb = RingBuffer(u8, 2).init();
+    const start = std.math.maxInt(usize) - 1;
+    rb.head.store(start, .monotonic);
+    rb.tail.store(start, .monotonic);
+
+    try std.testing.expect(rb.push(10));
+    try std.testing.expect(rb.push(20));
+    try std.testing.expect(!rb.push(30));
+    try std.testing.expectEqual(@as(usize, 2), rb.len());
+    try std.testing.expectEqual(@as(?u8, 10), rb.pop());
+    try std.testing.expectEqual(@as(?u8, 20), rb.pop());
+    try std.testing.expectEqual(@as(?u8, null), rb.pop());
 }
 
 test "ring buffer cursors occupy separate cache lines" {
