@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="./banner.svg" alt="zig-ringbuf project banner" width="100%">
+</p>
+
 # zig-ringbuf
 
 A small, dependency-free Zig library containing two deliberately separate
