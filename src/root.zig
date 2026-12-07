@@ -39,6 +39,37 @@ pub fn RingBuffer(comptime T: type, comptime capacity: usize) type {
             return true;
         }
 
+        /// Enqueue as many values as the current free capacity permits.
+        /// Returns the number accepted; the caller retains the unaccepted suffix.
+        /// Called only by the producer thread.
+        pub fn pushSlice(self: *Self, values: []const T) usize {
+            const head = self.head.load(.monotonic);
+            const tail = self.tail.load(.acquire);
+            const used = @min(head -% tail, capacity);
+            const count = @min(values.len, capacity - used);
+
+            for (0..count) |i| {
+                self.buffer[(head +% i) & mask] = values[i];
+            }
+            self.head.store(head +% count, .release);
+            return count;
+        }
+
+        /// Dequeue as many values as the output slice and current occupancy allow.
+        /// Returns the number written. Called only by the consumer thread.
+        pub fn popSlice(self: *Self, output: []T) usize {
+            const tail = self.tail.load(.monotonic);
+            const head = self.head.load(.acquire);
+            const available = @min(head -% tail, capacity);
+            const count = @min(output.len, available);
+
+            for (0..count) |i| {
+                output[i] = self.buffer[(tail +% i) & mask];
+            }
+            self.tail.store(tail +% count, .release);
+            return count;
+        }
+
         /// Dequeue one value, or return null when the queue is empty.
         /// Called only by the consumer thread.
         pub fn pop(self: *Self) ?T {
@@ -160,6 +191,27 @@ test "ring buffer uses every slot and preserves FIFO order" {
     try std.testing.expectEqual(@as(?u32, 20), rb.pop());
     try std.testing.expectEqual(@as(?u32, 30), rb.pop());
     try std.testing.expectEqual(@as(?u32, 40), rb.pop());
+    try std.testing.expectEqual(@as(?u32, null), rb.pop());
+}
+
+test "ring buffer batch operations preserve FIFO across wrap and partial capacity" {
+    var rb = RingBuffer(u32, 8).init();
+    const first = [_]u32{ 1, 2, 3, 4, 5, 6 };
+    try std.testing.expectEqual(@as(usize, 6), rb.pushSlice(&first));
+    try std.testing.expectEqual(@as(usize, 0), rb.pushSlice(&.{}));
+
+    var prefix: [3]u32 = undefined;
+    try std.testing.expectEqual(@as(usize, 3), rb.popSlice(&prefix));
+    try std.testing.expectEqualSlices(u32, &.{ 1, 2, 3 }, &prefix);
+
+    const second = [_]u32{ 7, 8, 9, 10, 11, 12 };
+    try std.testing.expectEqual(@as(usize, 5), rb.pushSlice(&second));
+    try std.testing.expectEqual(@as(usize, 0), rb.pushSlice(&second[5..]));
+
+    var rest: [8]u32 = undefined;
+    try std.testing.expectEqual(@as(usize, 8), rb.popSlice(&rest));
+    try std.testing.expectEqualSlices(u32, &.{ 4, 5, 6, 7, 8, 9, 10, 11 }, &rest);
+    try std.testing.expectEqual(@as(usize, 0), rb.popSlice(&rest));
     try std.testing.expectEqual(@as(?u32, null), rb.pop());
 }
 
