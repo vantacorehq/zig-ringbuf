@@ -206,7 +206,7 @@ test "ring buffer batch operations preserve FIFO across wrap and partial capacit
 
     const second = [_]u32{ 7, 8, 9, 10, 11, 12 };
     try std.testing.expectEqual(@as(usize, 5), rb.pushSlice(&second));
-    try std.testing.expectEqual(@as(usize, 0), rb.pushSlice(&second[5..]));
+    try std.testing.expectEqual(@as(usize, 0), rb.pushSlice(second[5..]));
 
     var rest: [8]u32 = undefined;
     try std.testing.expectEqual(@as(usize, 8), rb.popSlice(&rest));
