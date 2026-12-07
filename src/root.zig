@@ -198,7 +198,7 @@ test "ring buffer batch operations preserve FIFO across wrap and partial capacit
     var rb = RingBuffer(u32, 8).init();
     const first = [_]u32{ 1, 2, 3, 4, 5, 6 };
     try std.testing.expectEqual(@as(usize, 6), rb.pushSlice(&first));
-    try std.testing.expectEqual(@as(usize, 0), rb.pushSlice(&.{}));
+    try std.testing.expectEqual(@as(usize, 0), rb.pushSlice(first[0..0]));
 
     var prefix: [3]u32 = undefined;
     try std.testing.expectEqual(@as(usize, 3), rb.popSlice(&prefix));
