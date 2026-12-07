@@ -45,6 +45,13 @@ const ringbuf = @import("ringbuf");
 var queue = ringbuf.RingBuffer(u64, 1024).init();
 if (!queue.push(42)) return error.QueueFull;
 const value = queue.pop(); // ?u64
+
+// Batch operations amortize cursor publication across many values.
+const batch = [_]u64{ 10, 11, 12, 13 };
+const accepted = queue.pushSlice(&batch); // 0..batch.len
+var output: [8]u64 = undefined;
+const received = queue.popSlice(&output); // 0..output.len
+_ = .{ accepted, received, value };
 ```
 
 ## SPSC queue contract
@@ -57,7 +64,7 @@ const value = queue.pop(); // ?u64
 - Cursors are aligned to `std.atomic.cache_line` to reduce false sharing. This is an architecture-informed estimate, not a guarantee about every processor's physical cache topology.
 - `len` and `isEmpty` are advisory snapshots during concurrent operation, not synchronization primitives.
 
-Queue operations do not allocate or use locks. Bounded algorithmic work does not imply that every platform's atomic instruction is lock-free.
+Batch `pushSlice` and `popSlice` operations amortize cursor publication across multiple elements and return exact partial-transfer counts. Queue operations do not allocate or use locks. Bounded algorithmic work does not imply that every platform's atomic instruction is lock-free.
 
 ## Arena contract
 
