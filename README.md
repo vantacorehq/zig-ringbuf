@@ -1,27 +1,24 @@
-<p align="center">
-  <img src="banner.svg" alt="zig-ringbuf — bounded SPSC queue and arena allocator" width="100%">
-</p>
-
 # zig-ringbuf
 
-**Two dependency-free Zig primitives: a bounded SPSC ring buffer and a caller-backed bump arena.**
+Two dependency-free Zig primitives: a bounded SPSC ring buffer and a caller-backed bump arena.
 
-The queue and allocator are separate modules in one package. The queue provides bounded producer/consumer operations with acquire/release publication; the arena provides aligned allocation from one caller-selected backing region.
+The queue provides bounded producer/consumer operations with acquire/release publication. The arena provides aligned allocation from a caller-selected backing region.
 
 ## Requirements
 
-- Zig **0.17.1**, pinned in CI.
+- Zig 0.17.1 (the CI compatibility target).
 - No third-party packages or runtime dependencies.
 
-Zig is pre-1.0 and standard-library/build APIs can change between releases. The compiler version is therefore an explicit compatibility target.
+Zig is pre-1.0; compiler and standard-library APIs can change between releases. Use the pinned compiler version when reproducing CI results.
 
 ## Package layout
 
 - `src/root.zig` — importable library module and unit tests.
 - `src/main.zig` — benchmark executable.
-- `build.zig` and `build.zig.zon` — package and build definitions.
+- `build.zig` and `build.zig.zon` — build and package definitions.
+- [Concurrency contract](docs/CONCURRENCY.md) — queue memory-ordering and ownership rules.
 
-## Import the package
+## Add as a dependency
 
 ```sh
 zig fetch --save https://github.com/vantacorehq/zig-ringbuf/archive/refs/heads/main.tar.gz
@@ -37,7 +34,7 @@ const dep = b.dependency("zig_ringbuf", .{
 exe.root_module.addImport("ringbuf", dep.module("ringbuf"));
 ```
 
-Use the queue:
+## SPSC queue
 
 ```zig
 const ringbuf = @import("ringbuf");
@@ -46,37 +43,26 @@ var queue = ringbuf.RingBuffer(u64, 1024).init();
 if (!queue.push(42)) return error.QueueFull;
 const value = queue.pop(); // ?u64
 
-// Batch operations amortize cursor publication across many values.
 const batch = [_]u64{ 10, 11, 12, 13 };
-const accepted = queue.pushSlice(&batch); // 0..batch.len
+const accepted = queue.pushSlice(&batch);
+
 var output: [8]u64 = undefined;
-const received = queue.popSlice(&output); // 0..output.len
-_ = .{ accepted, received, value };
+const received = queue.popSlice(&output);
+_ = .{ value, accepted, received };
 ```
 
-## SPSC queue contract
+The queue contract is single-producer/single-consumer:
 
-- `RingBuffer(T, capacity)` is a bounded single-producer/single-consumer FIFO.
-- Capacity must be a power of two and at least 2.
-- All slots are usable. Full detection uses the wrapping distance between monotonic cursors; slot selection uses a power-of-two mask.
-- Exactly one producer may call `push` and one consumer may call `pop`. MPSC and MPMC use are unsupported.
-- Producer publication uses a release store to `head`; consumer observation uses acquire semantics. The consumer releases a consumed slot through `tail`, which the producer observes before reuse.
-- Cursors are aligned to `std.atomic.cache_line` to reduce false sharing. This is an architecture-informed estimate, not a guarantee about every processor's physical cache topology.
+- Capacity is a power of two and at least 2; all slots are usable.
+- Exactly one producer may call `push` and one consumer may call `pop`. MPSC and MPMC use is unsupported.
+- Producer publication uses a release store to `head`; the consumer observes it with acquire semantics.
+- The consumer releases a consumed slot through `tail`, which the producer observes before reuse.
+- `pushSlice` and `popSlice` return exact partial-transfer counts.
 - `len` and `isEmpty` are advisory snapshots during concurrent operation, not synchronization primitives.
 
-Batch `pushSlice` and `popSlice` operations amortize cursor publication across multiple elements and return exact partial-transfer counts. Queue operations do not allocate or use locks. Bounded algorithmic work does not imply that every platform's atomic instruction is lock-free.
+The queue does not allocate or use locks. Bounded algorithmic work does not guarantee that every platform implements the underlying atomic instruction as lock-free.
 
-## Arena contract
-
-`Arena.init(backing_allocator, size)` obtains one backing byte slice. Later allocations are served from that slice.
-
-- The arena is single-threaded; external synchronization is required if shared.
-- Alignment is computed from the absolute backing address, so over-aligned requests work even when the backing slice has only byte alignment.
-- Exhaustion returns `error.OutOfMemory`.
-- Individual `free`, `resize`, and `remap` do not reclaim or move memory.
-- `reset` invalidates every prior allocation logically; it does not clear memory.
-- Keep the `Arena` at a stable address after calling `allocator()`, because the returned allocator stores a pointer to the arena.
-- Do not use the allocator or its allocations after `deinit`.
+## Arena
 
 ```zig
 const std = @import("std");
@@ -92,6 +78,16 @@ const bytes = try allocator.alignedAlloc(u8, .@"64", 128);
 arena.reset();
 ```
 
+The arena obtains one backing byte slice. Subsequent allocations come from that slice.
+
+- Single-threaded; use external synchronization if shared.
+- Alignment is computed from the absolute backing address.
+- Exhaustion returns `error.OutOfMemory`.
+- Individual `free`, `resize`, and `remap` do not reclaim or move memory.
+- `reset` invalidates prior allocations logically but does not clear memory.
+- Keep the `Arena` at a stable address after calling `allocator()`; the returned allocator stores a pointer to it.
+- Do not use the allocator or its allocations after `deinit`.
+
 ## Validation and benchmarks
 
 ```sh
@@ -101,11 +97,7 @@ zig build bench -Doptimize=fast
 zig build -Doptimize=safe
 ```
 
-CI runs formatting, unit tests, an optimized benchmark, and a ReleaseSafe build with Zig 0.17.1. The benchmark reports a single-thread queue roundtrip, a real two-thread SPSC transfer, and arena allocation/reset cost. It is a local microbenchmark, not a cross-machine performance comparison.
-
-## Scope
-
-No MPSC/MPMC semantics, dynamic growth, per-item reclamation, concurrent arena allocation, or fixed nanoseconds-per-operation guarantee.
+CI runs formatting, unit tests, an optimized benchmark, and a ReleaseSafe build with Zig 0.17.1. The benchmark reports a single-thread queue roundtrip, a two-thread SPSC transfer, and arena allocation/reset cost. Results are local microbenchmarks, not cross-machine performance comparisons.
 
 ## License
 
