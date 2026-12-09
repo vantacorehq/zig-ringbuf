@@ -246,7 +246,7 @@ test "batch operations preserve FIFO across usize cursor wrap" {
 
     const input = [_]u32{ 11, 22, 33, 44 };
     try std.testing.expectEqual(@as(usize, 4), rb.pushSlice(&input));
-    try std.testing.expectEqual(@as(usize, 0), rb.pushSlice(&.{ }));
+    try std.testing.expectEqual(@as(usize, 0), rb.pushSlice(&.{}));
 
     var output: [4]u32 = undefined;
     try std.testing.expectEqual(@as(usize, 4), rb.popSlice(&output));
