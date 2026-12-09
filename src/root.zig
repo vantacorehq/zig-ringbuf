@@ -238,6 +238,25 @@ test "ring buffer remains correct across usize cursor wrap" {
     try std.testing.expectEqual(@as(?u8, null), rb.pop());
 }
 
+test "batch operations preserve FIFO across usize cursor wrap" {
+    var rb = RingBuffer(u32, 4).init();
+    const start = std.math.maxInt(usize) - 2;
+    rb.head.store(start, .monotonic);
+    rb.tail.store(start, .monotonic);
+
+    const input = [_]u32{ 11, 22, 33, 44 };
+    try std.testing.expectEqual(@as(usize, 4), rb.pushSlice(&input));
+    try std.testing.expectEqual(@as(usize, 0), rb.pushSlice(&.{ }));
+
+    var output: [4]u32 = undefined;
+    try std.testing.expectEqual(@as(usize, 4), rb.popSlice(&output));
+    try std.testing.expectEqualSlices(u32, &input, &output);
+    try std.testing.expectEqual(@as(usize, 0), rb.popSlice(&output));
+
+    try std.testing.expect(rb.push(55));
+    try std.testing.expectEqual(@as(?u32, 55), rb.pop());
+}
+
 test "ring buffer cursors occupy separate cache lines" {
     const Rb = RingBuffer(u8, 8);
     var rb = Rb.init();
