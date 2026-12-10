@@ -346,7 +346,6 @@ test "SPSC producer consumer stress preserves every value" {
     try std.testing.expect(ordered);
 }
 
-
 const SpscBatchStress = struct {
     queue: *RingBuffer(u64, 256),
     count: u64,
