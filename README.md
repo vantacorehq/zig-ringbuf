@@ -97,7 +97,7 @@ zig build bench -Doptimize=fast
 zig build -Doptimize=safe
 ```
 
-CI runs formatting, unit tests, an optimized benchmark, and a ReleaseSafe build with Zig 0.17.1. The benchmark reports a single-thread queue roundtrip, a two-thread SPSC transfer, and arena allocation/reset cost. Results are local microbenchmarks, not cross-machine performance comparisons.
+CI runs formatting, unit tests, an optimized benchmark, and a ReleaseSafe build with Zig 0.17.1. The benchmark reports single-item queue roundtrips, 32-item batch enqueue/dequeue throughput, a two-thread SPSC transfer, and arena allocation/reset cost. The test suite also runs a million-item concurrent batch-transfer sequence check across repeated cursor wraparound. Results are local microbenchmarks, not cross-machine performance comparisons.
 
 ## License
 
