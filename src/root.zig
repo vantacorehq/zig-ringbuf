@@ -358,9 +358,9 @@ fn spscBatchProducer(ctx: *SpscBatchStress) void {
     var batch: [32]u64 = undefined;
     while (next < ctx.count and !ctx.stop.load(.acquire)) {
         const remaining = ctx.count - next;
-        const length: usize = @intCast(@min(remaining, batch.len));
+        const length: usize = @intCast(@min(remaining, @as(u64, batch.len)));
         for (0..length) |index| {
-            batch[index] = next + index;
+            batch[index] = next + @as(u64, @intCast(index));
         }
         const accepted = ctx.queue.pushSlice(batch[0..length]);
         next += accepted;
