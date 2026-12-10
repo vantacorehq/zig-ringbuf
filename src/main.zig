@@ -36,6 +36,32 @@ pub fn main(init: std.process.Init) !void {
         .{ iterations, ring_elapsed, @as(f64, @floatFromInt(ring_elapsed)) / @as(f64, @floatFromInt(iterations)) },
     );
 
+    var batch_queue = ringbuf.RingBuffer(u64, 1024).init();
+    var batch_input: [32]u64 = undefined;
+    var batch_output: [32]u64 = undefined;
+    const batch_started = std.Io.Clock.awake.now(io);
+    for (0..iterations / batch_input.len) |batch_index| {
+        for (0..batch_input.len) |index| {
+            batch_input[index] = @intCast(batch_index * batch_input.len + index);
+        }
+        if (batch_queue.pushSlice(&batch_input) != batch_input.len) {
+            return error.BatchQueueUnexpectedlyFull;
+        }
+        if (batch_queue.popSlice(&batch_output) != batch_output.len) {
+            return error.BatchQueueUnexpectedlyEmpty;
+        }
+        for (batch_input, batch_output) |sent, received| {
+            if (sent != received) return error.BatchQueueDataMismatch;
+        }
+    }
+    const batch_elapsed: u64 = @intCast(batch_started.untilNow(io, .awake).toNanoseconds());
+    const batch_throughput = @as(f64, @floatFromInt(iterations)) * 1_000_000_000.0 /
+        @as(f64, @floatFromInt(batch_elapsed));
+    std.debug.print(
+        "Single-thread batch queue: {d} items in {d} ns ({d:.0} items/s, batch=32)\\n",
+        .{ iterations, batch_elapsed, batch_throughput },
+    );
+
     var concurrent_queue = ringbuf.RingBuffer(u64, 1024).init();
     var ctx = ConcurrentBench{
         .queue = &concurrent_queue,
