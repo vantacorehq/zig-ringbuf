@@ -159,7 +159,11 @@ pub const Arena = struct {
         // allocator is only required to provide byte alignment for []u8.
         const base = @intFromPtr(self.buffer.ptr);
         const current = std.math.add(usize, base, self.offset) catch return null;
-        const aligned_address = std.mem.alignForward(usize, current, alignment_bytes);
+        const alignment_mask = alignment_bytes - 1;
+        // alignForward can wrap when adding the alignment padding near the
+        // address-space limit. Treat that as allocation failure instead.
+        const padded = std.math.add(usize, current, alignment_mask) catch return null;
+        const aligned_address = padded & ~alignment_mask;
         const aligned_offset = aligned_address - base;
         const end = std.math.add(usize, aligned_offset, len) catch return null;
         if (end > self.buffer.len) return null;
