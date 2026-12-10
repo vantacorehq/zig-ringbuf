@@ -345,3 +345,62 @@ test "SPSC producer consumer stress preserves every value" {
     producer.join();
     try std.testing.expect(ordered);
 }
+
+
+const SpscBatchStress = struct {
+    queue: *RingBuffer(u64, 256),
+    count: u64,
+    stop: Atomic(bool),
+};
+
+fn spscBatchProducer(ctx: *SpscBatchStress) void {
+    var next: u64 = 0;
+    var batch: [32]u64 = undefined;
+    while (next < ctx.count and !ctx.stop.load(.acquire)) {
+        const remaining = ctx.count - next;
+        const length: usize = @intCast(@min(remaining, batch.len));
+        for (0..length) |index| {
+            batch[index] = next + index;
+        }
+        const accepted = ctx.queue.pushSlice(batch[0..length]);
+        next += accepted;
+        if (accepted == 0) std.atomic.spinLoopHint();
+    }
+}
+
+test "SPSC batch producer and consumer preserve sequence under wraparound" {
+    const count: u64 = 1_000_000;
+    var queue = RingBuffer(u64, 256).init();
+    var ctx = SpscBatchStress{
+        .queue = &queue,
+        .count = count,
+        .stop = Atomic(bool).init(false),
+    };
+    const producer = try std.Thread.spawn(.{}, spscBatchProducer, .{&ctx});
+    const started = std.Io.Clock.awake.now(std.testing.io);
+    var expected: u64 = 0;
+    var output: [17]u64 = undefined;
+    while (expected < count) {
+        if (started.untilNow(std.testing.io, .awake).toNanoseconds() > 30_000_000_000) {
+            ctx.stop.store(true, .release);
+            producer.join();
+            return error.SpscBatchStressTimedOut;
+        }
+        const received = queue.popSlice(&output);
+        if (received == 0) {
+            std.atomic.spinLoopHint();
+            continue;
+        }
+        for (output[0..received]) |value| {
+            if (value != expected) {
+                ctx.stop.store(true, .release);
+                producer.join();
+                return error.SpscBatchSequenceMismatch;
+            }
+            expected += 1;
+        }
+    }
+    producer.join();
+    try std.testing.expectEqual(@as(u64, count), expected);
+    try std.testing.expectEqual(@as(usize, 0), queue.len());
+}
