@@ -24,11 +24,7 @@ jobs:
       - name: Verify compiler
         run: zig version
       - name: Format check
-        run: |
-          zig fmt src/root.zig
-          git diff -- src/root.zig
-          git checkout -- src/root.zig
-          zig fmt --check build.zig src/root.zig src/main.zig
+        run: zig fmt --check build.zig src/root.zig src/main.zig
       - name: Unit tests
         run: zig build test --summary all
       - name: Optimized concurrent benchmark
