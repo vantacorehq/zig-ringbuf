@@ -47,6 +47,7 @@ pub fn RingBuffer(comptime T: type, comptime capacity: usize) type {
             const tail = self.tail.load(.acquire);
             const used = @min(head -% tail, capacity);
             const count = @min(values.len, capacity - used);
+            if (count == 0) return 0;
 
             for (0..count) |i| {
                 self.buffer[(head +% i) & mask] = values[i];
@@ -62,6 +63,7 @@ pub fn RingBuffer(comptime T: type, comptime capacity: usize) type {
             const head = self.head.load(.acquire);
             const available = @min(head -% tail, capacity);
             const count = @min(output.len, available);
+            if (count == 0) return 0;
 
             for (0..count) |i| {
                 output[i] = self.buffer[(tail +% i) & mask];
@@ -217,6 +219,30 @@ test "ring buffer batch operations preserve FIFO across wrap and partial capacit
     try std.testing.expectEqualSlices(u32, &.{ 4, 5, 6, 7, 8, 9, 10, 11 }, &rest);
     try std.testing.expectEqual(@as(usize, 0), rb.popSlice(&rest));
     try std.testing.expectEqual(@as(?u32, null), rb.pop());
+}
+
+test "empty and blocked batch operations do not publish unchanged cursors" {
+    var rb = RingBuffer(u32, 4).init();
+    const empty: [0]u32 = .{};
+    var output: [4]u32 = undefined;
+
+    const initial_head = rb.head.load(.monotonic);
+    const initial_tail = rb.tail.load(.monotonic);
+    try std.testing.expectEqual(@as(usize, 0), rb.pushSlice(&empty));
+    try std.testing.expectEqual(@as(usize, 0), rb.popSlice(&output[0..0]));
+    try std.testing.expectEqual(initial_head, rb.head.load(.monotonic));
+    try std.testing.expectEqual(initial_tail, rb.tail.load(.monotonic));
+
+    const values = [_]u32{ 1, 2, 3, 4 };
+    try std.testing.expectEqual(@as(usize, 4), rb.pushSlice(&values));
+    const full_head = rb.head.load(.monotonic);
+    try std.testing.expectEqual(@as(usize, 0), rb.pushSlice(&values));
+    try std.testing.expectEqual(full_head, rb.head.load(.monotonic));
+
+    try std.testing.expectEqual(@as(usize, 4), rb.popSlice(&output));
+    const empty_tail = rb.tail.load(.monotonic);
+    try std.testing.expectEqual(@as(usize, 0), rb.popSlice(&output));
+    try std.testing.expectEqual(empty_tail, rb.tail.load(.monotonic));
 }
 
 test "ring buffer wraps slot indices while cursors keep increasing" {
