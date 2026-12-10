@@ -228,7 +228,7 @@ test "empty and blocked batch operations do not publish unchanged cursors" {
 
     const initial_head = rb.head.load(.monotonic);
     const initial_tail = rb.tail.load(.monotonic);
-    try std.testing.expectEqual(@as(usize, 0), rb.pushSlice(&empty));
+    try std.testing.expectEqual(@as(usize, 0), rb.pushSlice(empty[0..]));
     try std.testing.expectEqual(@as(usize, 0), rb.popSlice(&output[0..0]));
     try std.testing.expectEqual(initial_head, rb.head.load(.monotonic));
     try std.testing.expectEqual(initial_tail, rb.tail.load(.monotonic));
