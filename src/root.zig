@@ -296,15 +296,19 @@ test "ring buffer cursors occupy separate cache lines" {
     try std.testing.expect(tail_addr - head_addr >= std.atomic.cache_line);
 }
 
-test "arena aligns absolute addresses and tracks usage" {
+test "arena aligns absolute addresses after unaligned allocations" {
     var arena = try Arena.init(std.testing.allocator, 512);
     defer arena.deinit();
 
     const a = arena.allocator();
+    const prefix = try a.alloc(u8, 3);
+    try std.testing.expectEqual(@as(usize, 3), arena.used());
+
     const bytes = try a.alignedAlloc(u8, .@"64", 17);
     try std.testing.expectEqual(@as(usize, 0), @intFromPtr(bytes.ptr) % 64);
-    try std.testing.expect(arena.used() >= 17);
-    try std.testing.expect(arena.used() <= 17 + 63);
+    try std.testing.expect(@intFromPtr(bytes.ptr) >= @intFromPtr(prefix.ptr) + 3);
+    try std.testing.expect(arena.used() >= 17 + 3);
+    try std.testing.expect(arena.used() <= 17 + 3 + 63);
     try std.testing.expect(arena.remaining() < arena.capacity());
 
     const aligned = try a.alignedAlloc(u8, .@"64", 8);
