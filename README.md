@@ -1,5 +1,9 @@
 # zig-ringbuf
 
+
+<p align="center">
+  <img src="docs/architecture.svg" alt="Bounded SPSC data path" width="100%">
+</p>
 Two dependency-free Zig primitives: a bounded SPSC ring buffer and a caller-backed bump arena.
 
 The queue provides bounded producer/consumer operations with acquire/release publication. The arena provides aligned allocation from a caller-selected backing region.
