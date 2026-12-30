@@ -20,8 +20,44 @@ fn concurrentProducer(ctx: *ConcurrentBench) void {
     }
 }
 
+fn percentile(samples: []u64, percent: usize) u64 {
+    for (1..samples.len) |index| {
+        var cursor = index;
+        while (cursor > 0 and samples[cursor] < samples[cursor - 1]) : (cursor -= 1) {
+            const previous = samples[cursor - 1];
+            samples[cursor - 1] = samples[cursor];
+            samples[cursor] = previous;
+        }
+    }
+    const index = ((samples.len - 1) * percent + 99) / 100;
+    return samples[index];
+}
+
 pub fn main(init: std.process.Init) !void {
     const io = init.io;
+    const latency_rounds: usize = 51;
+    const latency_iterations: usize = 100_000;
+    var latency_samples: [latency_rounds]u64 = undefined;
+    for (0..latency_rounds) |round| {
+        var latency_queue = ringbuf.RingBuffer(u64, 1024).init();
+        const started = std.Io.Clock.awake.now(io);
+        for (0..latency_iterations) |index| {
+            if (!latency_queue.push(index)) return error.LatencyQueueUnexpectedlyFull;
+            _ = latency_queue.pop() orelse return error.LatencyQueueUnexpectedlyEmpty;
+        }
+        latency_samples[round] = @intCast(started.untilNow(io, .awake).toNanoseconds());
+    }
+    const p50_ns = percentile(latency_samples[0..], 50);
+    const p99_ns = percentile(latency_samples[0..], 99);
+    std.debug.print(
+        "Single-thread latency: p50={d:.2} ns/pair p99={d:.2} ns/pair throughput_p50={d:.0} pairs/s (samples=51)\n",
+        .{
+            @as(f64, @floatFromInt(p50_ns)) / @as(f64, @floatFromInt(latency_iterations)),
+            @as(f64, @floatFromInt(p99_ns)) / @as(f64, @floatFromInt(latency_iterations)),
+            @as(f64, @floatFromInt(latency_iterations)) * 1_000_000_000.0 / @as(f64, @floatFromInt(p50_ns)),
+        },
+    );
+
     var rb = ringbuf.RingBuffer(u64, 1024).init();
     const ring_started = std.Io.Clock.awake.now(io);
 
