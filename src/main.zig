@@ -94,7 +94,7 @@ pub fn main(init: std.process.Init) !void {
     const batch_throughput = @as(f64, @floatFromInt(iterations)) * 1_000_000_000.0 /
         @as(f64, @floatFromInt(batch_elapsed));
     std.debug.print(
-        "Single-thread batch queue: {d} items in {d} ns ({d:.0} items/s, batch=32)\\n",
+        "Single-thread batch queue: {d} items in {d} ns ({d:.0} items/s, batch=32)\n",
         .{ iterations, batch_elapsed, batch_throughput },
     );
 
