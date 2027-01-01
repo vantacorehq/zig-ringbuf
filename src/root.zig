@@ -437,3 +437,24 @@ test "SPSC batch producer and consumer preserve sequence under wraparound" {
     try std.testing.expectEqual(@as(u64, count), expected);
     try std.testing.expectEqual(@as(usize, 0), queue.len());
 }
+
+test "ring buffer preserves FIFO order across usize cursor wraparound" {
+    var rb = RingBuffer(u64, 4).init();
+    const initial = std.math.maxInt(usize) - 1;
+    rb.head.store(initial, .monotonic);
+    rb.tail.store(initial, .monotonic);
+
+    try std.testing.expect(rb.push(101));
+    try std.testing.expect(rb.push(202));
+    try std.testing.expect(rb.push(303));
+    try std.testing.expect(rb.push(404));
+    try std.testing.expect(!rb.push(505));
+    try std.testing.expectEqual(@as(usize, 4), rb.len());
+
+    try std.testing.expectEqual(@as(?u64, 101), rb.pop());
+    try std.testing.expectEqual(@as(?u64, 202), rb.pop());
+    try std.testing.expectEqual(@as(?u64, 303), rb.pop());
+    try std.testing.expectEqual(@as(?u64, 404), rb.pop());
+    try std.testing.expectEqual(@as(?u64, null), rb.pop());
+    try std.testing.expectEqual(@as(usize, 0), rb.len());
+}
