@@ -1,5 +1,6 @@
 # zig-ringbuf
 
+[![CI](https://github.com/vantacorehq/zig-ringbuf/actions/workflows/ci.yml/badge.svg)](https://github.com/vantacorehq/zig-ringbuf/actions/workflows/ci.yml) ![Zig 0.17.1](https://img.shields.io/badge/Zig-0.17.1-F7A41D?logo=zig&logoColor=white) ![License: MIT](https://img.shields.io/badge/License-MIT-8A7BDA)
 
 <p align="center">
   <img src="docs/architecture.svg" alt="Bounded SPSC data path" width="100%">
