@@ -459,7 +459,6 @@ test "ring buffer preserves FIFO order across usize cursor wraparound" {
     try std.testing.expectEqual(@as(usize, 0), rb.len());
 }
 
-
 test "randomized queue operations match a bounded reference model" {
     var queue = RingBuffer(u64, 16).init();
     var reference: [16]u64 = undefined;
