@@ -458,3 +458,47 @@ test "ring buffer preserves FIFO order across usize cursor wraparound" {
     try std.testing.expectEqual(@as(?u64, null), rb.pop());
     try std.testing.expectEqual(@as(usize, 0), rb.len());
 }
+
+
+test "randomized queue operations match a bounded reference model" {
+    var queue = RingBuffer(u64, 16).init();
+    var reference: [16]u64 = undefined;
+    var read_index: usize = 0;
+    var write_index: usize = 0;
+    var count: usize = 0;
+    var state: u64 = 0x9e3779b97f4a7c15;
+
+    for (0..50_000) |step| {
+        state = state *% 0x5851f42d4c957f2d +% 0x14057b7ef767814f;
+        if ((state >> 63) != 0) {
+            const value = state ^ @as(u64, @intCast(step));
+            const accepted = queue.push(value);
+            if (count == reference.len) {
+                try std.testing.expect(!accepted);
+            } else {
+                try std.testing.expect(accepted);
+                reference[write_index] = value;
+                write_index = (write_index + 1) & (reference.len - 1);
+                count += 1;
+            }
+        } else {
+            const actual = queue.pop();
+            if (count == 0) {
+                try std.testing.expectEqual(@as(?u64, null), actual);
+            } else {
+                try std.testing.expectEqual(@as(?u64, reference[read_index]), actual);
+                read_index = (read_index + 1) & (reference.len - 1);
+                count -= 1;
+            }
+        }
+        try std.testing.expectEqual(count, queue.len());
+        try std.testing.expectEqual(count == 0, queue.isEmpty());
+    }
+
+    while (count != 0) {
+        try std.testing.expectEqual(@as(?u64, reference[read_index]), queue.pop());
+        read_index = (read_index + 1) & (reference.len - 1);
+        count -= 1;
+    }
+    try std.testing.expectEqual(@as(?u64, null), queue.pop());
+}
